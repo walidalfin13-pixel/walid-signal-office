@@ -176,7 +176,7 @@ body.t-chat #floor .dashboard{max-height:72%}
 <label>Pair<select id="pair"><option>XAUUSD</option><option>BTCUSD</option></select></label>
 <label>Timeframe<select id="tf"><option value="1m">M1</option><option value="5m">M5</option><option value="15m">M15</option><option value="30m">M30</option><option value="1h" selected>H1</option></select></label>
 <label>Risk:Reward<select id="rr"><option value="2">1:2</option><option value="3">1:3</option><option value="4">1:4</option></select></label>
-</div><button id="lv" type="button">Mulai realtime</button><p class="note" id="st">Tekan Mulai realtime untuk memuat candle dari Crypto.com, atau isi data manual.</p></div>
+</div><button id="lv" type="button">Mulai realtime</button><p class="note" id="st">Tekan Mulai realtime untuk memuat candle dari Twelve Data, atau isi data manual.</p></div>
 <div class="panel" id="mtf"></div>
 <button type="button" id="sum">Belum ada sinyal</button>
 <nav class="tabs"><button type="button" data-t="sinyal">Sinyal</button><button type="button" data-t="tim">Tim analis</button><button type="button" data-t="manual">Manual</button><button type="button" data-t="forex">Forex</button><button type="button" data-t="konten">Konten</button><button type="button" data-t="chat">Chat</button></nav>
@@ -422,9 +422,8 @@ function macdH(cl){var a=ser(cl,12),b=ser(cl,26),m=[];for(var i=25;i<cl.length;i
 function ind(rows){var cd=rows.slice(0,-1),L=cd[cd.length-1],cl=cd.map(function(x){return x.c}),pr=cd.slice(-21,-1);
 return{adx:adxF(cd,14),mh:macdH(cl),o:L.o,h:L.h,l:L.l,c:L.c,e1:ema(cl,10),e2:ema(cl,30),rsi:rsiF(cl,14),atr:atrF(cd,14),
 rh:Math.max.apply(null,pr.map(function(x){return x.h})),rl:Math.min.apply(null,pr.map(function(x){return x.l})),t:L.t,fm:rows[rows.length-1]}}
-function parseCC(res){var t=typeof res.payload==="string"?res.payload:(res.content||[]).map(function(x){return x.text||""}).join("\n"),o=res.payload;
-if(!(o&&typeof o==="object"&&o.data)){var i=t.indexOf("{"),j=t.lastIndexOf("}");o=JSON.parse(t.slice(i,j+1))}
-return o.data.map(function(k){return{t:String(k.timestamp).replace("T"," ").replace("Z",""),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.volume!=null?k.volume:k.v)||0}}).reverse()}
+function parseCC(res){var o=typeof res==="string"?JSON.parse(res):res;if(o.error)throw new Error(o.error.message||"Gagal mengambil data pasar");return (o.data||[]).map(function(k){return{t:String(k.timestamp).replace("T"," "),o:+k.open,h:+k.high,l:+k.low,c:+k.close,v:+(k.volume||0)}}).reverse()}
+
 var CI=null,CG=null,LR=null,FT="",lastPx=null,ct="c";
 function ser(cl,n){var k=2/(n+1),o=[],e=0,i,j;for(i=0;i<cl.length;i++){if(i<n-1){o.push(null);continue}if(i==n-1){e=0;for(j=0;j<n;j++)e+=cl[j];e/=n}else e=cl[i]*k+e*(1-k);o.push(e)}return o}
 function draw(rows){LR=rows;var N=60,st=Math.max(0,rows.length-N),d=rows.slice(st),cl=rows.map(function(x){return x.c}),a1=ser(cl,10).slice(st),a2=ser(cl,30).slice(st),
@@ -471,32 +470,16 @@ lastPx=fm.c;var pc=rows[rows.length-2].c,chp=(fm.c-pc)/pc*100,cg=$("chg");cg.tex
 FT="Candle berjalan "+fm.t+" UTC. O "+f2(fm.o)+" H "+f2(fm.h)+" L "+f2(fm.l);if(CI==null)$("ft").textContent=FT;
 draw(rows);setLive(true,"LIVE");
 var R=run(fm.c,d);if(R)M[tfk]={d:R.d,cn:R.cn,t:d.t};
-var thin=($("pair").value=="XAUUSD"&&(tfk=="1m"||tfk=="5m"))?" PAXG di timeframe kecil sepi transaksi, sinyal kurang andal.":"";
-$("st").textContent="Realtime dari Crypto.com, diperbarui tiap "+(ms/1000)+" detik. Timeframe "+P[tfk].n+". Sinyal memakai candle terakhir yang sudah close: "+d.t+"."+thin}
+var thin=($("pair").value=="XAUUSD"&&(tfk=="1m"||tfk=="5m"))?" Harga XAU/USD mengikuti ketersediaan paket Twelve Data.":"";
+$("st").textContent="Realtime dari Twelve Data, diperbarui tiap "+(ms/1000)+" detik. Timeframe "+P[tfk].n+". Sinyal memakai candle terakhir yang sudah close: "+d.t+"."+thin}
 function errMsg(c){return c=="needs_reauth"||c=="server_not_connected"?"Connector Crypto.com belum terhubung atau perlu login ulang di claude.ai.":c=="approval_required"?"Izin akses Crypto.com belum diberikan. Buka halaman ini di claude.ai lalu setujui izinnya.":c=="tool_error"?"Crypto.com menolak permintaan. Mencoba lagi pada pembaruan berikutnya.":"Gagal mengambil harga ("+(c||"tidak diketahui")+")."}
 function stop(){active=false;gen++;clearTimeout(timer);setLive(false,"OFFLINE");$("lv").textContent="Mulai realtime";$("st").textContent="Realtime dihentikan."}
-function sym(){return $("pair").value=="XAUUSD"?"PAXG_USD":"BTC_USDT"}
-async function fetchTF(mcp,k){return parseCC(await mcp.callTool("Crypto.com","get_candlestick",{instrument_name:sym(),timeframe:k},{cache:false}))}
-async function pull(mcp,g){
-if(g!==gen)return;
-var sel=$("tf").value,oth=Object.keys(P).filter(function(k){return k!==sel}),ok=oth[tick++%oth.length];
-try{var rs=await Promise.all([fetchTF(mcp,sel),fetchTF(mcp,ok).catch(function(){return null})]);
-if(g!==gen)return;
-onRows(rs[0]);
-if(rs[1]&&rs[1].length>=40){var d2=ind(rs[1]),R2=core(d2,P[ok],parseFloat($("rr").value));M[ok]={d:R2.d,cn:R2.cn,t:d2.t}}
-mtf()}
-catch(e){if(g!==gen)return;var c=e&&e.code;
-if(c=="needs_reauth"||c=="server_not_connected"||c=="approval_required"){stop();$("st").textContent=errMsg(c);return}
-setLive(false,"MENYAMBUNG ULANG");if((c=="tool_error"||c=="rate_limited")&&ms<30000){ms=ms<3000?3000:ms<10000?10000:30000;$("st").textContent="Batas permintaan tercapai. Interval diperlambat menjadi "+(ms/1000)+" detik."}
-else $("st").textContent=errMsg(c)}
-if(g===gen)timer=setTimeout(function(){pull(mcp,g)},ms)}
-async function toggle(){
-if(active){stop();return}
-var mcp=null;try{mcp=await claude.use("mcp")}catch(e){}
-if(!mcp){$("st").textContent="Harga langsung tidak tersedia di tampilan ini. Isi data secara manual.";return}
-active=true;ms=1000;tick=0;M={};mtf();
-$("lv").textContent="Hentikan realtime";$("st").textContent="Menghubungkan ke Crypto.com...";setLive(false,"MENGHUBUNGKAN");
-pull(mcp,++gen)}
+function marketSymbol(){return $("pair").value==="XAUUSD"?"XAU/USD":"BTC/USD"}
+async function marketFetch(symbol,interval){var response=await fetch(WALID_GEMINI_ENDPOINT,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action:"market",symbol:symbol,interval:interval})});var data=await response.json();if(!response.ok||data.error)throw new Error(data.error&&data.error.message?data.error.message:"Gagal mengambil harga pasar");return parseCC(data)}
+async function fetchTF(k){return marketFetch(marketSymbol(),({"1m":"1min","5m":"5min","15m":"15min","30m":"30min","1h":"1h"})[k])}
+async function pull(g){if(g!==gen)return;var sel=$("tf").value,oth=Object.keys(P).filter(function(k){return k!==sel}),ok=oth[tick++%oth.length];try{var rs=await Promise.all([fetchTF(sel),fetchTF(ok).catch(function(){return null})]);if(g!==gen)return;onRows(rs[0]);if(rs[1]&&rs[1].length>=40){var d2=ind(rs[1]),R2=core(d2,P[ok],parseFloat($("rr").value));M[ok]={d:R2.d,cn:R2.cn,t:d2.t}}mtf()}catch(e){if(g!==gen)return;setLive(false,"MENYAMBUNG ULANG");$("st").textContent="Gagal mengambil harga: "+String(e.message||e).slice(0,220)+". Periksa API Key/kuota Twelve Data."}if(g===gen)timer=setTimeout(function(){pull(g)},ms)}
+async function toggle(){if(active){stop();return}active=true;ms=60000;tick=0;M={};mtf();$("lv").textContent="Hentikan realtime";$("st").textContent="Menghubungkan ke Twelve Data...";setLive(false,"MENGHUBUNGKAN");pull(++gen)}
+
 function clearOut(){$("out").innerHTML=IDLE;setOffice({A:[0,0,0,0,0].map(function(){return[0,0,"WAIT"]}),d:"WAIT",cn:null})}
 function reset(){var was=active;if(was)stop();M={};LR=null;CG=null;CI=null;FT="";lastPx=null;ids.forEach(function(k){$(k).value=""});$("ch").innerHTML="";$("px").textContent="-";$("chg").textContent="";$("ft").textContent="Candle belum dimulai";clearOut();mtf();if(was)toggle()}
 $("pair").addEventListener("change",reset);
@@ -549,21 +532,19 @@ of.setAttribute("viewBox","-72 -465 770 1000");
 function type(){var t=Date.now()/1000;for(var k=0;k<3;k++){var p=IP(ST[k][0]+.55,ST[k][1]-.05,22);$("fa"+k).innerHTML=seated(k+1,p[0],p[1],{t:t+k,an:"type",chair:1})}}
 type();if(!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches))setInterval(function(){if(!document.hidden)type()},120)}
 function fxSet(i,d){var col=d=="BUY"?"#46d7a6":d=="SELL"?"#ff8472":"#e8c568";$("fsg"+i).textContent=d;$("fsg"+i).setAttribute("fill",col);$("fac"+i).setAttribute("fill",col)}
-function fxParse(res){var t=typeof res.payload==="string"?res.payload:(res.content||[]).map(function(x){return x.text||""}).join("\n");
-return t.split("\n").map(function(l){return l.trim().split(";")}).filter(function(a){return a.length>=5&&/^\d{4}-/.test(a[0])}).map(function(a){return{t:a[0],o:+a[1],h:+a[2],l:+a[3],c:+a[4]}}).reverse()}
+function fxParse(res){return res}
+
 function fxReset(){[0,1,2].forEach(function(i){fxSet(i,"WAIT")});$("fxout").innerHTML=""}
-async function fxRun(){if(fxBusy)return;fxBusy=true;var b=$("fxgo"),tf=$("tf").value,rr=parseFloat($("rr").value),p=P[tf],m=$("fxst"),h="";b.disabled=true;fxReset();m.textContent="Mengambil candle dari Twelve Data...";
-try{var mcp=window.claude&&claude.use?await claude.use("mcp"):null;if(!mcp){m.textContent="Data forex hanya bisa diambil saat halaman dibuka di claude.ai.";return}
-for(var i=0;i<3;i++){var rows=fxParse(await mcp.callTool("Twelve Data","get_time_series",{symbol:FX[i],interval:FXI[tf],outputsize:50},{cache:false}));
-if(rows.length<40){h+='<p class="why"><b>'+FX[i]+'</b>: data candle tidak cukup.</p>';continue}
+async function fxRun(){if(fxBusy)return;fxBusy=true;var b=$("fxgo"),tf=$("tf").value,rr=parseFloat($("rr").value),p=P[tf],m=$("fxst"),h="";b.disabled=true;fxReset();m.textContent="Mengambil candle forex dari Twelve Data...";
+try{for(var i=0;i<3;i++){var rows=await marketFetch(FX[i],FXI[tf]);if(rows.length<40){h+='<p class="why"><b>'+FX[i]+'</b>: data candle tidak cukup (masuk '+rows.length+').</p>';continue}
 var d=ind(rows),R=core(d,p,rr),n=i==2?3:5,px=d.fm.c,f=function(x){return x.toFixed(n)},k=R.d=="BUY"?1:-1;
 h+='<div class="panel"><div class="row"><b>'+FX[i]+' · '+p.n+'</b><span class="pl '+R.d+'">'+R.d+'</span></div>';
 if(R.d=="WAIT")h+='<p class="why">'+(R.raw!="WAIT"?"Condong "+R.raw+", ditahan penyaring.":"Analis belum sepakat.")+'</p>';
 else if(Math.abs(px-d.c)>.5*d.atr)h+='<p class="why">Jangan kejar harga. Tunggu candle berikutnya.</p>';
 else h+='<div class="lv"><div><span>Entry</span><b>'+f(px)+'</b></div><div><span>SL</span><b>'+f(px-k*p.sl*d.atr)+'</b></div><div><span>TP</span><b>'+f(px+k*p.sl*d.atr*rr)+'</b></div></div>';
-h+='<p class="note">Harga '+f(px)+' · candle sinyal '+d.t+'</p></div>';fxSet(i,R.d);$("fxout").innerHTML=h}
-$("fxout").innerHTML=h;m.textContent="Selesai. Hasil tidak diperbarui otomatis, tekan lagi untuk analisa baru."}
-catch(e){var c=e&&e.code;m.textContent=c=="needs_reauth"||c=="server_not_connected"?"Konektor Twelve Data belum terhubung di claude.ai.":c=="approval_required"||c=="not_granted"?"Izin akses Twelve Data belum diberikan.":"Gagal mengambil data forex. Batas gratis bisa tercapai, coba lagi 1 menit lagi."}
+h+='<p class="note">Harga '+f(px)+' · candle sinyal '+d.t+' UTC</p></div>';fxSet(i,R.d);$("fxout").innerHTML=h}
+$("fxout").innerHTML=h;m.textContent="Selesai. Data dari Twelve Data; tekan lagi untuk memperbarui analisa."}
+catch(e){m.textContent="Gagal mengambil data forex: "+String(e&&e.message||e).slice(0,220)+". Periksa API Key, kuota, atau dukungan simbol."}
 finally{fxBusy=false;b.disabled=false}}
 /* tampak luar gedung */
 function exterior(){var s='<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#14213d"/><stop offset=".6" stop-color="#4a6fa5"/><stop offset="1" stop-color="#f2b880"/></linearGradient><linearGradient id="kaca" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#bfe6f5"/><stop offset="1" stop-color="#3c6e91"/></linearGradient></defs>',i,j;
@@ -628,7 +609,7 @@ var bar=document.createElement("div");bar.id="floors";[1,2,3,4].forEach(function
 one.addEventListener("click",function(){if(!document.body.classList.contains("t-konten"))sheet("konten")});four.addEventListener("click",function(){if(!document.body.classList.contains("t-konten"))sheet("konten")});lantai(1)}
 /* chat karyawan — Google Gemini API */
 var TIM=KR.map(function(k){return[k[0],"konten kreator lantai 1, bagian "+k[1]]}).concat([["Raka","analis tren EMA"],["Dewi","analis momentum RSI"],["Bima","analis breakout"],["Sari","analis anti-fakeout"],["Joko","analis pullback"],["Manajer","manajer sinyal gold dan bitcoin"],["Analis Forex","analis EUR/USD, GBP/USD, USD/JPY di lantai 2"]]),LOG={},chatBusy=false;
-var GEMINI_MODEL="gemini-2.5-flash";
+var GEMINI_MODEL="gemini-3.5-flash-lite";
 function chatShow(){var i=$("who").value,b=$("msgs");b.innerHTML="";(LOG[i]||[]).forEach(function(m){var d=document.createElement("div");d.className="msg "+m.role;d.textContent=m.content;b.appendChild(d)});if(!b.children.length){var d=document.createElement("p");d.className="note";d.textContent="Mulai obrolan dengan "+TIM[i][0]+".";b.appendChild(d)}var s=document.querySelector(".dashboard");s.scrollTop=s.scrollHeight}
 var WALID_GEMINI_ENDPOINT="https://script.google.com/macros/s/AKfycbw7oJHHEYjl9SFgSYcdWDiNNYLl8ytHy8ox7q2anuJFkcmWnMqVEOuYOAhyOq-EKUrh/exec";
 async function kirim(){if(chatBusy)return;var q=$("ask").value.trim();if(!q)return;var i=$("who").value,h=LOG[i]||(LOG[i]=[]),n=$("cst");
